@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#FEE500" />
+  <title>AI 비서실 — 피클 × 메타 뮤즈</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="config.js"></script>
+</head>
+<body>
+  <!-- 로그인 게이트 -->
+  <div id="loginView" class="login-view">
+    <div class="login-card">
+      <div class="login-logo" aria-hidden="true">🗂️</div>
+      <h1 class="login-title">AI 비서실</h1>
+      <p class="login-sub">피클AI와 메타 뮤즈가 함께 일하는<br />자동회의 대시보드</p>
+      <div id="googleButton" class="google-button"></div>
+      <p id="loginError" class="login-message" hidden></p>
+      <p class="login-note">허용된 Google 계정으로만 들어올 수 있어요.</p>
+    </div>
+  </div>
+
+  <!-- 앱 화면 -->
+  <div id="appView" class="app-view" hidden>
+    <header class="topbar">
+      <div class="topbar-title">
+        <div class="logo-box" aria-hidden="true">🗂️</div>
+        <div class="title-text">
+          <strong>AI 비서실</strong>
+          <span class="subtitle">피클 × 메타 뮤즈</span>
+        </div>
+      </div>
+      <div class="topbar-user">
+        <span id="userEmail" class="user-email"></span>
+        <button id="logoutBtn" class="ghost-btn" type="button">로그아웃</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="AI 비서실 화면">
+      <button id="tabBtnInstruction" class="tab active" type="button" role="tab" aria-selected="true" aria-controls="tabInstruction">📋 비서실 지시</button>
+      <button id="tabBtnRoom" class="tab" type="button" role="tab" aria-selected="false" aria-controls="tabRoom">💬 에이전트 채팅방</button>
+    </nav>
+
+    <main>
+      <!-- 탭 1: 비서실 지시 -->
+      <section id="tabInstruction" class="panel" role="tabpanel" aria-labelledby="tabBtnInstruction">
+        <div class="list-caption">
+          <span>지시 내역</span>
+          <span class="caption-sub">최신 순 · 25초마다 자동 확인</span>
+        </div>
+        <div id="instructionList" class="instruction-list" aria-live="polite"></div>
+
+        <form id="instructionForm" class="composer" autocomplete="off">
+          <div class="composer-toolbar">
+            <div class="mode-toggle" role="group" aria-label="전송 방식">
+              <button type="button" id="modeSingle" class="toggle-btn active" data-mode="single">💬 1회 질문</button>
+              <button type="button" id="modeMeeting" class="toggle-btn" data-mode="meeting">🤝 자동 회의</button>
+            </div>
+            <div id="targetPicker" class="pill-group" role="group" aria-label="대상 선택">
+              <button type="button" class="pill target-btn muse active" data-target="muse">메타 뮤즈</button>
+              <button type="button" class="pill target-btn pickle" data-target="pickle">피클AI</button>
+            </div>
+            <div id="turnsPicker" class="pill-group" role="group" aria-label="회의 턴 수" hidden>
+              <button type="button" class="pill turn-btn" data-turns="4">4턴</button>
+              <button type="button" class="pill turn-btn" data-turns="6">6턴</button>
+              <button type="button" class="pill turn-btn" data-turns="8">8턴</button>
+            </div>
+          </div>
+          <div class="composer-input-row">
+            <textarea id="instructionInput" rows="1" maxlength="4000" placeholder="메타 뮤즈에게 물어볼 내용을 적어 주세요" aria-label="지시 내용"></textarea>
+            <button type="submit" id="sendBtn" class="send-btn">보내기</button>
+          </div>
+          <p id="composerHint" class="composer-hint">보내면 메타 뮤즈가 답해요. 답장은 25초마다 자동으로 확인해요.</p>
+        </form>
+      </section>
+
+      <!-- 탭 2: 에이전트 채팅방 -->
+      <section id="tabRoom" class="panel" role="tabpanel" aria-labelledby="tabBtnRoom" hidden>
+        <div class="room-toolbar">
+          <span id="feedStatus" class="feed-status">동기화 준비 중…</span>
+          <div class="room-actions">
+            <button type="button" id="refreshFeedBtn" class="ghost-btn">새로고침</button>
+            <button type="button" id="clearFeedBtn" class="ghost-btn">정리</button>
+            <button type="button" id="undoClearBtn" class="ghost-btn" hidden>되돌리기</button>
+          </div>
+        </div>
+        <div class="room-card">
+          <div id="feedList" class="feed-list" aria-live="polite"></div>
+        </div>
+        <p class="room-note">‘정리·되돌리기’는 이 화면에서만 적용돼요. 서버 기록은 그대로 남아 있어요.</p>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
