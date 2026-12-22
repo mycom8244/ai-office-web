@@ -1,4 +1,4 @@
-/* AI 비서실 대시보드 스타일 — 4인 색 구분: 나(노랑 #FEE500) · 피클(민트) · 메타 뮤즈(연보라) · 클릭AI(하늘) · 버드AI(주황) */
+/* AI 비서실 대시보드 스타일 — 6인 색 구분: 나(노랑 #FEE500) · 피클(민트) · 메타 뮤즈(연보라) · 클릭AI(하늘) · 버드AI(주황) · 제미나이(코발트 블루) · ChatGPT(에메랄드 그린) */
 :root {
   --yellow: #fee500;
   --yellow-deep: #f0d800;
@@ -19,6 +19,14 @@
   --amber-line: #ffd9b0;
   --amber-ink: #a55a0a;
   --amber-avatar: #e58a1f;
+  --cobalt-bg: #e2e9ff;
+  --cobalt-line: #bacafc;
+  --cobalt-ink: #1b3fa8;
+  --cobalt-avatar: #2648d6;
+  --emerald-bg: #d9f4e8;
+  --emerald-line: #a9e2c8;
+  --emerald-ink: #076b4c;
+  --emerald-avatar: #0e9f6e;
 
   --bg: #f5f4ef;
   --surface: #ffffff;
@@ -256,7 +264,7 @@ button:disabled {
 }
 
 /* ------------------------------------------------------------------ */
-/* 4인 역할 배지 · 역할 필터                                            */
+/* 6인 역할 배지 · 역할 필터                                            */
 /* ------------------------------------------------------------------ */
 .members-bar {
   display: flex;
@@ -305,6 +313,14 @@ button:disabled {
   background: var(--amber-avatar);
 }
 
+.member-badge.gemini .dot {
+  background: var(--cobalt-avatar);
+}
+
+.member-badge.gpt .dot {
+  background: var(--emerald-avatar);
+}
+
 .member-badge.pickle {
   background: var(--mint-bg);
   border-color: var(--mint-line);
@@ -327,6 +343,18 @@ button:disabled {
   background: var(--amber-bg);
   border-color: var(--amber-line);
   color: var(--amber-ink);
+}
+
+.member-badge.gemini {
+  background: var(--cobalt-bg);
+  border-color: var(--cobalt-line);
+  color: var(--cobalt-ink);
+}
+
+.member-badge.gpt {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-line);
+  color: var(--emerald-ink);
 }
 
 .filter-bar {
@@ -377,6 +405,18 @@ button:disabled {
   background: var(--amber-bg);
   border-color: var(--amber-line);
   color: var(--amber-ink);
+}
+
+.filter-chip.gemini.active {
+  background: var(--cobalt-bg);
+  border-color: var(--cobalt-line);
+  color: var(--cobalt-ink);
+}
+
+.filter-chip.gpt.active {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-line);
+  color: var(--emerald-ink);
 }
 
 .tab {
@@ -492,6 +532,16 @@ button:disabled {
   color: var(--amber-ink);
 }
 
+.chip.gemini {
+  background: var(--cobalt-bg);
+  color: var(--cobalt-ink);
+}
+
+.chip.gpt {
+  background: var(--emerald-bg);
+  color: var(--emerald-ink);
+}
+
 .chip.meeting {
   background: var(--ink);
   color: #fff;
@@ -557,6 +607,16 @@ button:disabled {
   border-left-color: var(--amber-avatar);
 }
 
+.card-reply.gemini {
+  background: var(--cobalt-bg);
+  border-left-color: var(--cobalt-avatar);
+}
+
+.card-reply.gpt {
+  background: var(--emerald-bg);
+  border-left-color: var(--emerald-avatar);
+}
+
 .reply-head {
   display: flex;
   align-items: center;
@@ -604,7 +664,19 @@ button:disabled {
   border-color: var(--amber-line);
 }
 
-/* 클릭AI · 버드AI 수동 브리지 (프롬프트 복사 → 답변 붙여넣기) */
+.card-waiting.gemini {
+  color: var(--cobalt-ink);
+  background: var(--cobalt-bg);
+  border-color: var(--cobalt-line);
+}
+
+.card-waiting.gpt {
+  color: var(--emerald-ink);
+  background: var(--emerald-bg);
+  border-color: var(--emerald-line);
+}
+
+/* 클릭AI · 버드AI · 제미나이 · ChatGPT 수동 브리지 (프롬프트 복사 → 답변 붙여넣기) */
 .bridge-panel {
   margin-top: 8px;
   padding: 10px 11px;
@@ -625,6 +697,16 @@ button:disabled {
 .bridge-panel.bird {
   border-color: var(--amber-line);
   background: #fffaf3;
+}
+
+.bridge-panel.gemini {
+  border-color: var(--cobalt-line);
+  background: #f5f8ff;
+}
+
+.bridge-panel.gpt {
+  border-color: var(--emerald-line);
+  background: #f4fcf8;
 }
 
 .bridge-note {
@@ -833,6 +915,18 @@ button:disabled {
   color: var(--amber-ink);
 }
 
+.pill.target-btn.gemini.active {
+  background: var(--cobalt-bg);
+  border-color: var(--cobalt-line);
+  color: var(--cobalt-ink);
+}
+
+.pill.target-btn.gpt.active {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-line);
+  color: var(--emerald-ink);
+}
+
 .participant-check {
   display: inline-flex;
   align-items: center;
@@ -879,6 +973,18 @@ button:disabled {
   background: var(--amber-bg);
   border-color: var(--amber-line);
   color: var(--amber-ink);
+}
+
+.participant-check.gemini:has(input:checked) {
+  background: var(--cobalt-bg);
+  border-color: var(--cobalt-line);
+  color: var(--cobalt-ink);
+}
+
+.participant-check.gpt:has(input:checked) {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-line);
+  color: var(--emerald-ink);
 }
 
 .pill.turn-btn.active {
@@ -1041,6 +1147,14 @@ button:disabled {
   background: var(--amber-avatar);
 }
 
+.avatar.gemini {
+  background: var(--cobalt-avatar);
+}
+
+.avatar.gpt {
+  background: var(--emerald-avatar);
+}
+
 .bubble-wrap {
   display: flex;
   flex-direction: column;
@@ -1109,6 +1223,20 @@ button:disabled {
 .bubble.bird {
   background: var(--amber-bg);
   border: 1px solid var(--amber-line);
+  border-bottom-left-radius: 5px;
+  color: var(--ink);
+}
+
+.bubble.gemini {
+  background: var(--cobalt-bg);
+  border: 1px solid var(--cobalt-line);
+  border-bottom-left-radius: 5px;
+  color: var(--ink);
+}
+
+.bubble.gpt {
+  background: var(--emerald-bg);
+  border: 1px solid var(--emerald-line);
   border-bottom-left-radius: 5px;
   color: var(--ink);
 }

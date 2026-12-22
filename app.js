@@ -1,16 +1,16 @@
-/* AI 비서실 대시보드 — GitHub Pages 정적 앱 (4인: 피클 · 메타 뮤즈 · 클릭AI · 버드AI)
+/* AI 비서실 대시보드 — GitHub Pages 정적 앱 (6인: 피클 · 메타 뮤즈 · 클릭AI · 버드AI · 제미나이 · ChatGPT)
  *
  * - Google Identity Services 로그인 → POST /api/auth/google → 24시간 세션 토큰
  * - 세션 토큰은 sessionStorage 에만 저장, API 가 401 을 주면 로그아웃 화면으로 전환
- * - 탭 1 비서실 지시: 대상 AI(메타 뮤즈/피클/클릭AI/버드AI) · 1회 질문 / 자동 회의(4·6·8턴)
- *   · 회의 참여 AI 체크박스(기본 메타 뮤즈+피클, 클릭·버드 체크 시 4인 회의)
+ * - 탭 1 비서실 지시: 대상 AI(메타 뮤즈/피클/클릭AI/버드AI/제미나이/ChatGPT) · 1회 질문 / 자동 회의(4·6·8턴)
+ *   · 회의 참여 AI 체크박스(기본 메타 뮤즈+피클, 최대 6인)
  *   · 25초 폴링 · 화면에 보이면 즉시 ack
- * - 클릭AI(click)·버드AI(bird)는 공식 외부 API가 없어 수동 브리지:
+ * - 클릭AI(click)·버드AI(bird)·제미나이(gemini)·ChatGPT(gpt)는 API 과금 없는 수동 브리지:
  *   pending 카드에서 [프롬프트 복사] → 각 앱에 붙여넣기 → [답변 붙여넣기] → POST /api/muse-chat/reply
  *   (웹은 Google Bearer 세션으로 reply 호출 — 릴레이가 허용)
- * - 탭 2 에이전트 채팅방: 28초마다 피드 동기화 · 4인 말풍선(나 노랑, 피클 민트, 뮤즈 연보라,
- *   클릭AI 하늘, 버드AI 주황) · 2턴 이후 중계문은 가운데 한 줄 배지 · ‘정리·되돌리기’는 화면에서만
- * - 상단 4인 역할 배지 + 역할 필터(전체/피클/메타 뮤즈/클릭AI/버드AI)
+ * - 탭 2 에이전트 채팅방: 28초마다 피드 동기화 · 6인 말풍선(나 노랑, 피클 민트, 뮤즈 연보라,
+ *   클릭AI 하늘, 버드AI 주황, 제미나이 코발트 블루, ChatGPT 에메랄드 그린) · 2턴 이후 중계문은 가운데 한 줄 배지 · ‘정리·되돌리기’는 화면에서만
+ * - 상단 6인 역할 배지 + 역할 필터(전체/피클/메타 뮤즈/클릭AI/버드AI/제미나이/ChatGPT)
  * - 프론트엔드에는 비밀값이 없다 (config.js 에는 GOOGLE_CLIENT_ID, RELAY_BASE_URL 뿐)
  */
 (function () {
@@ -39,19 +39,22 @@
     clearedBefore: "ai_office_feed_cleared_before"
   };
 
-  // 회의 참여 AI 선택 순서(라운드로빈 순서) — 릴레이 MEETING_SOURCES 와 같음
-  var PARTICIPANT_ORDER = ["agent-room", "pickle", "click", "bird"];
+  // 회의 참여 AI 선택 순서(라운드로빈 순서) — 릴레이 MEETING_SOURCES 와 같음 (최대 6인)
+  var PARTICIPANT_ORDER = ["agent-room", "pickle", "click", "bird", "gemini", "gpt"];
   var DEFAULT_PARTICIPANTS = ["agent-room", "pickle"];
-  var TARGET_KEYS = ["agent-room", "pickle", "click", "bird"];
-  var ROLE_FILTERS = ["all", "pickle", "muse", "click", "bird"];
-  var BRIDGE_SOURCES = { click: true, bird: true }; // 공식 API 없음 → 수동 복사·붙여넣기
+  var TARGET_KEYS = ["agent-room", "pickle", "click", "bird", "gemini", "gpt"];
+  var ROLE_FILTERS = ["all", "pickle", "muse", "click", "bird", "gemini", "gpt"];
+  // API 과금 없는 무료 복사·붙여넣기 브리지 (click/bird 는 공식 API 없음, gemini/gpt 는 과금 회피)
+  var BRIDGE_SOURCES = { click: true, bird: true, gemini: true, gpt: true };
 
   var SPEAKERS = {
     me: { key: "me", name: "나", avatar: "나" },
     muse: { key: "muse", name: "메타 뮤즈", avatar: "뮤", role: "기획·분석" },
     pickle: { key: "pickle", name: "피클AI", avatar: "피", role: "비서실 실행" },
     click: { key: "click", name: "클릭AI", avatar: "클", role: "안드로이드 앱 조작" },
-    bird: { key: "bird", name: "버드AI", avatar: "버", role: "네이버 예약/쇼핑/지도/메일" }
+    bird: { key: "bird", name: "버드AI", avatar: "버", role: "네이버 예약/쇼핑/지도/메일" },
+    gemini: { key: "gemini", name: "제미나이", avatar: "제", role: "긴 자료 요약·아이디어·멀티모달 분석" },
+    gpt: { key: "gpt", name: "ChatGPT", avatar: "G", role: "글쓰기·구조화·검토" }
   };
 
   // relay source → 말풍선/카드 색 키
@@ -59,10 +62,12 @@
     if (source === "pickle") return "pickle";
     if (source === "click") return "click";
     if (source === "bird") return "bird";
+    if (source === "gemini") return "gemini";
+    if (source === "gpt") return "gpt";
     return "muse"; // web · agent-room · 그 외
   }
 
-  // 대상 선택 값(agent-room/pickle/click/bird) → 화자 키
+  // 대상 선택 값(agent-room/pickle/click/bird/gemini/gpt) → 화자 키
   function speakerForTarget(target) {
     return SPEAKERS[speakerKeyForSource(target)] || SPEAKERS.muse;
   }
@@ -71,10 +76,10 @@
     session: null,
     activeTab: "instruction",
     mode: "single", // single | meeting
-    target: "agent-room", // agent-room | pickle | click | bird
+    target: "agent-room", // agent-room | pickle | click | bird | gemini | gpt
     meetingTurns: 4,
     participants: DEFAULT_PARTICIPANTS.slice(), // 체크된 참여 AI (순서 유지)
-    roleFilter: "all", // all | pickle | muse | click | bird
+    roleFilter: "all", // all | pickle | muse | click | bird | gemini | gpt
     items: [], // /api/muse-chat/replies 결과
     feedItems: [], // /api/agent-chat/feed 결과
     answerDrafts: {}, // item.id → 붙여넣은 답변 초안 (폴링 재렌더에도 보존)
@@ -173,6 +178,16 @@
 
   function isBridgeItem(item) {
     return !!(item && BRIDGE_SOURCES[item.source]);
+  }
+
+  // 공식 외부 API가 없는 AI(클릭AI·버드AI) vs API 과금 없이 브리지로 참여하는 AI(제미나이·ChatGPT)
+  function isApiBridge(source) {
+    return source === "click" || source === "bird";
+  }
+
+  function bridgeIntro(speaker) {
+    if (isApiBridge(speaker.key)) return speaker.name + "는 공식 외부 API가 없어요.";
+    return speaker.name + "는 API 과금 없이 복사·붙여넣기로 참여해요.";
   }
 
   function itemPassesFilter(item) {
@@ -502,18 +517,24 @@
           return speakerNameBySource(p);
         })
         .join(" → ");
-      var bridgeNote = picked.indexOf("click") >= 0 || picked.indexOf("bird") >= 0;
+      var bridgeNames = picked
+        .filter(function (p) {
+          return !!BRIDGE_SOURCES[p];
+        })
+        .map(speakerNameBySource);
       els.composerHint.textContent =
         "참여 AI: " +
         order +
         " · " +
         state.meetingTurns +
         "턴 동안 라운드로빈으로 답해요." +
-        (bridgeNote ? " 클릭AI·버드AI는 프롬프트 복사 → 답변 붙여넣기로 참여해요." : "");
+        (bridgeNames.length
+          ? " " + bridgeNames.join("·") + "는 프롬프트 복사 → 답변 붙여넣기로 참여해요."
+          : "");
       return;
     }
     var speaker = speakerForTarget(state.target);
-    var isBridge = speaker.key === "click" || speaker.key === "bird";
+    var isBridge = !!BRIDGE_SOURCES[state.target];
     els.instructionInput.placeholder = speaker.name + "에게 맡길 일을 적어 주세요";
     if (state.target === "agent-room") {
       els.composerHint.textContent = "보내면 메타 뮤즈가 답해요. 답장은 25초마다 자동으로 확인해요.";
@@ -521,7 +542,9 @@
       els.composerHint.textContent =
         "보내면 " +
         speaker.name +
-        " 차례가 생겨요. 공식 API가 없어 프롬프트를 복사해 " +
+        " 차례가 생겨요. " +
+        (isApiBridge(speaker.key) ? "공식 API가 없어 " : "API 과금 없이 ") +
+        "프롬프트를 복사해 " +
         speaker.name +
         " 앱(“" +
         speaker.role +
@@ -839,7 +862,7 @@
   }
 
   // ------------------------------------------------------------------
-  // 클릭AI · 버드AI 수동 브리지 (프롬프트 복사 → 답변 붙여넣기)
+  // 클릭AI · 버드AI · 제미나이 · ChatGPT 수동 브리지 (프롬프트 복사 → 답변 붙여넣기)
   // ------------------------------------------------------------------
   function buildBridgePrompt(item, speaker) {
     var text = String(item.message || "").trim();
@@ -899,8 +922,8 @@
       el(
         "p",
         "bridge-note",
-        speaker.name +
-          "는 공식 외부 API가 없어요. 아래 프롬프트를 복사해 " +
+        bridgeIntro(speaker) +
+          " 아래 프롬프트를 복사해 " +
           speaker.name +
           " 앱(" +
           speaker.role +
@@ -1230,7 +1253,7 @@
         );
       } else if (state.target === "pickle") {
         showToast("피클AI에게 지시를 보냈어요.");
-      } else if (state.target === "click" || state.target === "bird") {
+      } else if (BRIDGE_SOURCES[state.target]) {
         showToast(
           speaker.name +
             "에게 지시를 보냈어요. 프롬프트를 복사해 " +
@@ -1328,7 +1351,7 @@
       var idx = next.indexOf(source);
       if (input.checked && idx < 0) next.push(source);
       if (!input.checked && idx >= 0) next.splice(idx, 1);
-      // 항상 정규 순서(메타 뮤즈 → 피클 → 클릭AI → 버드AI)
+      // 항상 정규 순서(메타 뮤즈 → 피클 → 클릭AI → 버드AI → 제미나이 → ChatGPT)
       state.participants = PARTICIPANT_ORDER.filter(function (p) {
         return next.indexOf(p) >= 0;
       });
