@@ -254,6 +254,22 @@ button:disabled {
   background: #f1f0ea;
 }
 
+.ghost-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ghost-btn.danger {
+  border-color: #e6b7b7;
+  background: #fff7f7;
+  color: var(--danger);
+}
+
+.ghost-btn.danger:hover:not(:disabled) {
+  background: #fbe9e9;
+  border-color: #d99a9a;
+}
+
 .tabs {
   display: flex;
   gap: 4px;
@@ -1304,11 +1320,23 @@ button:disabled {
   }
 
   .topbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
     padding: 12px 2px 8px;
   }
 
   .user-email {
     display: none;
+  }
+
+  .topbar-user {
+    margin-left: auto;
+    gap: 6px;
+  }
+
+  .topbar-user .ghost-btn {
+    padding: 4px 9px;
+    font-size: 11px;
   }
 
   .tabs {

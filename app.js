@@ -11,6 +11,7 @@
  * - 탭 2 에이전트 채팅방: 28초마다 피드 동기화 · 6인 말풍선(나 노랑, 피클 민트, 뮤즈 연보라,
  *   클릭AI 하늘, 버드AI 주황, 제미나이 코발트 블루, ChatGPT 에메랄드 그린) · 2턴 이후 중계문은 가운데 한 줄 배지 · ‘정리·되돌리기’는 화면에서만
  * - 상단 6인 역할 배지 + 역할 필터(전체/피클/메타 뮤즈/클릭AI/버드AI/제미나이/ChatGPT)
+ * - 상단 ‘🗑️ 전체 비우기’: 확인 후 POST /api/muse-chat/clear → 서버의 모든 기록 삭제 · 화면 즉시 갱신
  * - 프론트엔드에는 비밀값이 없다 (config.js 에는 GOOGLE_CLIENT_ID, RELAY_BASE_URL 뿐)
  */
 (function () {
@@ -86,7 +87,7 @@
     feedClearedBefore: null,
     lastFeedSync: null,
     feedSyncFailed: false,
-    busy: { replies: false, feed: false, send: false, reply: {} },
+    busy: { replies: false, feed: false, send: false, reply: {}, clearAll: false },
     timers: { replies: null, feed: null },
     ackedInFlight: new Set(),
     toastTimer: null,
@@ -1200,6 +1201,47 @@
     els.undoClearBtn.hidden = !state.feedClearedBefore;
   }
 
+  // ‘전체 비우기’ — 서버의 모든 대화·회의 기록을 삭제 (되돌릴 수 없음)
+  async function handleClearAll() {
+    if (state.busy.clearAll || !state.session) return;
+    var ok = window.confirm(
+      "비서실의 모든 대화·회의 내용을 삭제할까요? 되돌릴 수 없습니다."
+    );
+    if (!ok) return;
+
+    state.busy.clearAll = true;
+    if (els.clearAllBtn) {
+      els.clearAllBtn.disabled = true;
+      els.clearAllBtn.textContent = "비우는 중…";
+    }
+    try {
+      var data = await apiFetch("/api/muse-chat/clear", { method: "POST", body: {} });
+      var cleared = data && typeof data.cleared_count === "number" ? data.cleared_count : 0;
+      state.items = [];
+      state.feedItems = [];
+      state.answerDrafts = {};
+      state.feedClearedBefore = null;
+      state.ackedInFlight.clear();
+      ssRemove(STORAGE.clearedBefore);
+      if (state.activeTab === "instruction") renderInstructionList();
+      else renderFeed({});
+      updateFeedStatus();
+      showToast("비서실의 모든 내용을 비웠어요. (" + cleared + "건 삭제)");
+      refreshReplies({ force: true });
+      refreshFeed({ force: true });
+    } catch (err) {
+      if (!(err instanceof AuthExpiredError)) {
+        showToast((err && err.message) || "내용을 비우지 못했어요.");
+      }
+    } finally {
+      state.busy.clearAll = false;
+      if (els.clearAllBtn) {
+        els.clearAllBtn.disabled = false;
+        els.clearAllBtn.textContent = "🗑️ 전체 비우기";
+      }
+    }
+  }
+
   // ------------------------------------------------------------------
   // 지시 보내기
   // ------------------------------------------------------------------
@@ -1289,6 +1331,7 @@
       loginError: $("loginError"),
       appView: $("appView"),
       userEmail: $("userEmail"),
+      clearAllBtn: $("clearAllBtn"),
       logoutBtn: $("logoutBtn"),
       tabBtnInstruction: $("tabBtnInstruction"),
       tabBtnRoom: $("tabBtnRoom"),
@@ -1402,6 +1445,7 @@
     });
 
     els.logoutBtn.addEventListener("click", handleLogout);
+    if (els.clearAllBtn) els.clearAllBtn.addEventListener("click", handleClearAll);
 
     els.refreshFeedBtn.addEventListener("click", function () {
       refreshFeed({ force: true });
