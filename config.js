@@ -5,7 +5,7 @@
 window.AI_OFFICE_CONFIG = {
   // Google Cloud Console > API 및 서비스 > 사용자 인증 정보 > OAuth 2.0 클라이언트 ID (웹 애플리케이션)
   // 승인된 자바스크립트 원본에 https://mycom8244.github.io 를 등록하세요.
-  GOOGLE_CLIENT_ID: "YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com",
+  GOOGLE_CLIENT_ID: "586376600181-s55klu5jm91g2o8nnvsltr4mtbq22pt5.apps.googleusercontent.com",
 
   // Render 에 배포한 ai-office-relay 주소 (끝에 / 없이)
   RELAY_BASE_URL: "https://YOUR-RELAY-SERVICE.onrender.com"
