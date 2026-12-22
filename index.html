@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#FEE500" />
-  <title>AI 비서실 — 피클 × 메타 뮤즈</title>
+  <title>AI 비서실 — 피클 · 메타 뮤즈 · 클릭AI · 버드AI</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="config.js"></script>
@@ -15,7 +15,7 @@
     <div class="login-card">
       <div class="login-logo" aria-hidden="true">🗂️</div>
       <h1 class="login-title">AI 비서실</h1>
-      <p class="login-sub">피클AI와 메타 뮤즈가 함께 일하는<br />자동회의 대시보드</p>
+      <p class="login-sub">피클AI · 메타 뮤즈 · 클릭AI · 버드AI가<br />함께 일하는 자동회의 대시보드</p>
       <div id="googleButton" class="google-button"></div>
       <p id="loginError" class="login-message" hidden></p>
       <p class="login-note">허용된 Google 계정으로만 들어올 수 있어요.</p>
@@ -29,7 +29,7 @@
         <div class="logo-box" aria-hidden="true">🗂️</div>
         <div class="title-text">
           <strong>AI 비서실</strong>
-          <span class="subtitle">피클 × 메타 뮤즈</span>
+          <span class="subtitle">피클 × 메타 뮤즈 × 클릭AI × 버드AI</span>
         </div>
       </div>
       <div class="topbar-user">
@@ -38,16 +38,33 @@
       </div>
     </header>
 
+    <!-- 4인 역할 배지 -->
+    <div id="membersBar" class="members-bar" aria-label="AI 비서실 4인 구성원">
+      <span class="member-badge pickle" title="피클AI · 비서실 실행"><span class="dot" aria-hidden="true"></span>피클</span>
+      <span class="member-badge muse" title="메타 뮤즈 · 기획·분석"><span class="dot" aria-hidden="true"></span>메타 뮤즈</span>
+      <span class="member-badge click" title="클릭AI · 안드로이드 앱 조작"><span class="dot" aria-hidden="true"></span>클릭AI</span>
+      <span class="member-badge bird" title="버드AI · 네이버 예약/쇼핑/지도/메일"><span class="dot" aria-hidden="true"></span>버드AI</span>
+    </div>
+
     <nav class="tabs" role="tablist" aria-label="AI 비서실 화면">
       <button id="tabBtnInstruction" class="tab active" type="button" role="tab" aria-selected="true" aria-controls="tabInstruction">📋 비서실 지시</button>
       <button id="tabBtnRoom" class="tab" type="button" role="tab" aria-selected="false" aria-controls="tabRoom">💬 에이전트 채팅방</button>
     </nav>
 
+    <!-- 역할 필터 (두 탭 공용) -->
+    <div id="filterBar" class="filter-bar" role="group" aria-label="AI 역할별 필터">
+      <button type="button" class="filter-chip active" data-filter="all" aria-pressed="true">전체</button>
+      <button type="button" class="filter-chip pickle" data-filter="pickle" aria-pressed="false">피클</button>
+      <button type="button" class="filter-chip muse" data-filter="muse" aria-pressed="false">메타 뮤즈</button>
+      <button type="button" class="filter-chip click" data-filter="click" aria-pressed="false">클릭AI</button>
+      <button type="button" class="filter-chip bird" data-filter="bird" aria-pressed="false">버드AI</button>
+    </div>
+
     <main>
       <!-- 탭 1: 비서실 지시 -->
       <section id="tabInstruction" class="panel" role="tabpanel" aria-labelledby="tabBtnInstruction">
         <div class="list-caption">
-          <span>지시 내역</span>
+          <span id="instructionCaption">지시 내역</span>
           <span class="caption-sub">최신 순 · 25초마다 자동 확인</span>
         </div>
         <div id="instructionList" class="instruction-list" aria-live="polite"></div>
@@ -58,9 +75,17 @@
               <button type="button" id="modeSingle" class="toggle-btn active" data-mode="single">💬 1회 질문</button>
               <button type="button" id="modeMeeting" class="toggle-btn" data-mode="meeting">🤝 자동 회의</button>
             </div>
-            <div id="targetPicker" class="pill-group" role="group" aria-label="대상 선택">
-              <button type="button" class="pill target-btn muse active" data-target="muse">메타 뮤즈</button>
-              <button type="button" class="pill target-btn pickle" data-target="pickle">피클AI</button>
+            <div id="targetPicker" class="pill-group" role="group" aria-label="대상 AI 선택">
+              <button type="button" class="pill target-btn muse active" data-target="agent-room" aria-pressed="true">메타 뮤즈</button>
+              <button type="button" class="pill target-btn pickle" data-target="pickle" aria-pressed="false">피클AI</button>
+              <button type="button" class="pill target-btn click" data-target="click" aria-pressed="false">클릭AI</button>
+              <button type="button" class="pill target-btn bird" data-target="bird" aria-pressed="false">버드AI</button>
+            </div>
+            <div id="participantsPicker" class="pill-group participants" role="group" aria-label="회의 참여 AI 선택" hidden>
+              <label class="participant-check muse" title="메타 뮤즈 · 기획·분석"><input type="checkbox" data-participant="agent-room" checked /><span>메타 뮤즈</span></label>
+              <label class="participant-check pickle" title="피클AI · 비서실 실행"><input type="checkbox" data-participant="pickle" checked /><span>피클</span></label>
+              <label class="participant-check click" title="클릭AI · 안드로이드 앱 조작"><input type="checkbox" data-participant="click" /><span>클릭AI</span></label>
+              <label class="participant-check bird" title="버드AI · 네이버 예약/쇼핑/지도/메일"><input type="checkbox" data-participant="bird" /><span>버드AI</span></label>
             </div>
             <div id="turnsPicker" class="pill-group" role="group" aria-label="회의 턴 수" hidden>
               <button type="button" class="pill turn-btn" data-turns="4">4턴</button>

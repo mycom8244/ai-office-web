@@ -1,10 +1,16 @@
-/* AI 비서실 대시보드 — GitHub Pages 정적 앱
+/* AI 비서실 대시보드 — GitHub Pages 정적 앱 (4인: 피클 · 메타 뮤즈 · 클릭AI · 버드AI)
  *
  * - Google Identity Services 로그인 → POST /api/auth/google → 24시간 세션 토큰
  * - 세션 토큰은 sessionStorage 에만 저장, API 가 401 을 주면 로그아웃 화면으로 전환
- * - 탭 1 비서실 지시: 대상 선택(뮤즈/피클) · 1회 질문 / 자동 회의(4·6·8턴) · 25초 폴링 · 화면에 보이면 즉시 ack
- * - 탭 2 에이전트 채팅방: 28초마다 피드 동기화 · 3인 말풍선(나 노랑, 피클 민트, 뮤즈 연보라)
- *   · 2턴 이후 중계문은 가운데 한 줄 배지로 · ‘정리·되돌리기’는 화면에서만
+ * - 탭 1 비서실 지시: 대상 AI(메타 뮤즈/피클/클릭AI/버드AI) · 1회 질문 / 자동 회의(4·6·8턴)
+ *   · 회의 참여 AI 체크박스(기본 메타 뮤즈+피클, 클릭·버드 체크 시 4인 회의)
+ *   · 25초 폴링 · 화면에 보이면 즉시 ack
+ * - 클릭AI(click)·버드AI(bird)는 공식 외부 API가 없어 수동 브리지:
+ *   pending 카드에서 [프롬프트 복사] → 각 앱에 붙여넣기 → [답변 붙여넣기] → POST /api/muse-chat/reply
+ *   (웹은 Google Bearer 세션으로 reply 호출 — 릴레이가 허용)
+ * - 탭 2 에이전트 채팅방: 28초마다 피드 동기화 · 4인 말풍선(나 노랑, 피클 민트, 뮤즈 연보라,
+ *   클릭AI 하늘, 버드AI 주황) · 2턴 이후 중계문은 가운데 한 줄 배지 · ‘정리·되돌리기’는 화면에서만
+ * - 상단 4인 역할 배지 + 역할 필터(전체/피클/메타 뮤즈/클릭AI/버드AI)
  * - 프론트엔드에는 비밀값이 없다 (config.js 에는 GOOGLE_CLIENT_ID, RELAY_BASE_URL 뿐)
  */
 (function () {
@@ -28,27 +34,54 @@
     mode: "ai_office_mode",
     target: "ai_office_target",
     turns: "ai_office_meeting_turns",
+    participants: "ai_office_participants",
+    roleFilter: "ai_office_role_filter",
     clearedBefore: "ai_office_feed_cleared_before"
   };
 
+  // 회의 참여 AI 선택 순서(라운드로빈 순서) — 릴레이 MEETING_SOURCES 와 같음
+  var PARTICIPANT_ORDER = ["agent-room", "pickle", "click", "bird"];
+  var DEFAULT_PARTICIPANTS = ["agent-room", "pickle"];
+  var TARGET_KEYS = ["agent-room", "pickle", "click", "bird"];
+  var ROLE_FILTERS = ["all", "pickle", "muse", "click", "bird"];
+  var BRIDGE_SOURCES = { click: true, bird: true }; // 공식 API 없음 → 수동 복사·붙여넣기
+
   var SPEAKERS = {
     me: { key: "me", name: "나", avatar: "나" },
-    muse: { key: "muse", name: "메타 뮤즈", avatar: "뮤" },
-    pickle: { key: "pickle", name: "피클AI", avatar: "피" }
+    muse: { key: "muse", name: "메타 뮤즈", avatar: "뮤", role: "기획·분석" },
+    pickle: { key: "pickle", name: "피클AI", avatar: "피", role: "비서실 실행" },
+    click: { key: "click", name: "클릭AI", avatar: "클", role: "안드로이드 앱 조작" },
+    bird: { key: "bird", name: "버드AI", avatar: "버", role: "네이버 예약/쇼핑/지도/메일" }
   };
+
+  // relay source → 말풍선/카드 색 키
+  function speakerKeyForSource(source) {
+    if (source === "pickle") return "pickle";
+    if (source === "click") return "click";
+    if (source === "bird") return "bird";
+    return "muse"; // web · agent-room · 그 외
+  }
+
+  // 대상 선택 값(agent-room/pickle/click/bird) → 화자 키
+  function speakerForTarget(target) {
+    return SPEAKERS[speakerKeyForSource(target)] || SPEAKERS.muse;
+  }
 
   var state = {
     session: null,
     activeTab: "instruction",
     mode: "single", // single | meeting
-    target: "muse", // muse | pickle
+    target: "agent-room", // agent-room | pickle | click | bird
     meetingTurns: 4,
+    participants: DEFAULT_PARTICIPANTS.slice(), // 체크된 참여 AI (순서 유지)
+    roleFilter: "all", // all | pickle | muse | click | bird
     items: [], // /api/muse-chat/replies 결과
     feedItems: [], // /api/agent-chat/feed 결과
+    answerDrafts: {}, // item.id → 붙여넣은 답변 초안 (폴링 재렌더에도 보존)
     feedClearedBefore: null,
     lastFeedSync: null,
     feedSyncFailed: false,
-    busy: { replies: false, feed: false, send: false },
+    busy: { replies: false, feed: false, send: false, reply: {} },
     timers: { replies: null, feed: null },
     ackedInFlight: new Set(),
     toastTimer: null,
@@ -131,7 +164,20 @@
 
   // 항목(source=누구에게 보낸 요청인지)의 답변을 하는 상대
   function replySpeaker(item) {
-    return item && item.source === "pickle" ? SPEAKERS.pickle : SPEAKERS.muse;
+    return SPEAKERS[speakerKeyForSource(item && item.source)] || SPEAKERS.muse;
+  }
+
+  function speakerNameBySource(source) {
+    return SPEAKERS[speakerKeyForSource(source)].name;
+  }
+
+  function isBridgeItem(item) {
+    return !!(item && BRIDGE_SOURCES[item.source]);
+  }
+
+  function itemPassesFilter(item) {
+    if (state.roleFilter === "all") return true;
+    return speakerKeyForSource(item && item.source) === state.roleFilter;
   }
 
   function showToast(message) {
@@ -349,6 +395,7 @@
     els.userEmail.title = (state.session && state.session.email) || "";
     loadPrefs();
     applyModeUI();
+    applyFilterUI();
     switchTab(state.activeTab || "instruction");
     startPolling();
   }
@@ -360,14 +407,41 @@
     var mode = ssGet(STORAGE.mode, "single");
     state.mode = mode === "meeting" ? "meeting" : "single";
 
-    var target = ssGet(STORAGE.target, "muse");
-    state.target = target === "pickle" ? "pickle" : "muse";
+    var target = ssGet(STORAGE.target, "agent-room");
+    if (target === "muse") target = "agent-room"; // 예전 저장값 호환
+    state.target = TARGET_KEYS.indexOf(target) >= 0 ? target : "agent-room";
 
     var turns = parseInt(ssGet(STORAGE.turns, "4"), 10);
     state.meetingTurns = TURN_OPTIONS.indexOf(turns) >= 0 ? turns : 4;
 
+    // 회의 참여 AI (기본: 메타 뮤즈 + 피클)
+    var savedParticipants = null;
+    try {
+      savedParticipants = JSON.parse(ssGet(STORAGE.participants, ""));
+    } catch (e) {
+      savedParticipants = null;
+    }
+    if (Array.isArray(savedParticipants)) {
+      var picked = PARTICIPANT_ORDER.filter(function (p) {
+        return savedParticipants.indexOf(p) >= 0;
+      });
+      state.participants = picked.length ? picked : DEFAULT_PARTICIPANTS.slice();
+    } else {
+      state.participants = DEFAULT_PARTICIPANTS.slice();
+    }
+
+    var filter = ssGet(STORAGE.roleFilter, "all");
+    state.roleFilter = ROLE_FILTERS.indexOf(filter) >= 0 ? filter : "all";
+
     var cleared = ssGet(STORAGE.clearedBefore, "");
     state.feedClearedBefore = cleared || null;
+  }
+
+  function selectedParticipants() {
+    // 참여 순서는 항상 PARTICIPANT_ORDER(메타 뮤즈 → 피클 → 클릭AI → 버드AI)
+    return PARTICIPANT_ORDER.filter(function (p) {
+      return state.participants.indexOf(p) >= 0;
+    });
   }
 
   function applyModeUI() {
@@ -377,6 +451,7 @@
     els.modeMeeting.classList.toggle("active", isMeeting);
 
     els.targetPicker.hidden = isMeeting;
+    els.participantsPicker.hidden = !isMeeting;
     els.turnsPicker.hidden = !isMeeting;
 
     Array.prototype.forEach.call(els.targetPicker.querySelectorAll(".target-btn"), function (btn) {
@@ -384,6 +459,12 @@
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", active ? "true" : "false");
     });
+    Array.prototype.forEach.call(
+      els.participantsPicker.querySelectorAll("input[data-participant]"),
+      function (input) {
+        input.checked = state.participants.indexOf(input.getAttribute("data-participant")) >= 0;
+      }
+    );
     Array.prototype.forEach.call(els.turnsPicker.querySelectorAll(".turn-btn"), function (btn) {
       var active = parseInt(btn.getAttribute("data-turns"), 10) === state.meetingTurns;
       btn.classList.toggle("active", active);
@@ -393,19 +474,60 @@
     updateComposerText();
   }
 
+  function applyFilterUI() {
+    if (!els.filterBar) return;
+    Array.prototype.forEach.call(els.filterBar.querySelectorAll(".filter-chip"), function (btn) {
+      var active = btn.getAttribute("data-filter") === state.roleFilter;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    if (els.instructionCaption) {
+      var label = state.roleFilter === "all" ? "전체" : speakerNameBySource(state.roleFilter);
+      els.instructionCaption.textContent =
+        state.roleFilter === "all" ? "지시 내역" : "지시 내역 · " + label + " 필터";
+    }
+  }
+
   function updateComposerText() {
     if (state.mode === "meeting") {
+      var picked = selectedParticipants();
       els.instructionInput.placeholder = "자동 회의 주제를 적어 주세요";
+      if (picked.length < 2) {
+        els.composerHint.textContent =
+          "회의에는 AI를 2명 이상 체크해 주세요. (기본: 메타 뮤즈 + 피클)";
+        return;
+      }
+      var order = picked
+        .map(function (p) {
+          return speakerNameBySource(p);
+        })
+        .join(" → ");
+      var bridgeNote = picked.indexOf("click") >= 0 || picked.indexOf("bird") >= 0;
       els.composerHint.textContent =
-        "메타 뮤즈와 피클AI가 " +
+        "참여 AI: " +
+        order +
+        " · " +
         state.meetingTurns +
-        "턴 동안 번갈아 답해요. (메타 뮤즈 → 피클AI → …)";
-    } else if (state.target === "pickle") {
-      els.instructionInput.placeholder = "피클AI에게 맡길 일을 적어 주세요";
-      els.composerHint.textContent = "보내면 피클AI가 답해요. 답장은 25초마다 자동으로 확인해요.";
-    } else {
-      els.instructionInput.placeholder = "메타 뮤즈에게 물어볼 내용을 적어 주세요";
+        "턴 동안 라운드로빈으로 답해요." +
+        (bridgeNote ? " 클릭AI·버드AI는 프롬프트 복사 → 답변 붙여넣기로 참여해요." : "");
+      return;
+    }
+    var speaker = speakerForTarget(state.target);
+    var isBridge = speaker.key === "click" || speaker.key === "bird";
+    els.instructionInput.placeholder = speaker.name + "에게 맡길 일을 적어 주세요";
+    if (state.target === "agent-room") {
       els.composerHint.textContent = "보내면 메타 뮤즈가 답해요. 답장은 25초마다 자동으로 확인해요.";
+    } else if (isBridge) {
+      els.composerHint.textContent =
+        "보내면 " +
+        speaker.name +
+        " 차례가 생겨요. 공식 API가 없어 프롬프트를 복사해 " +
+        speaker.name +
+        " 앱(“" +
+        speaker.role +
+        "”)에 붙여넣고, 답변을 다시 붙여넣어 주세요.";
+    } else {
+      els.composerHint.textContent = "보내면 " + speaker.name + "가 답해요. 답장은 25초마다 자동으로 확인해요.";
     }
   }
 
@@ -567,22 +689,58 @@
     return box;
   }
 
+  function captureAnswerFocus() {
+    var active = document.activeElement;
+    if (!active || !active.classList || !active.classList.contains("bridge-answer-input")) {
+      return null;
+    }
+    var card = active.closest ? active.closest(".card") : null;
+    if (!card) return null;
+    return {
+      id: card.getAttribute("data-id"),
+      start: active.selectionStart,
+      end: active.selectionEnd
+    };
+  }
+
+  function restoreAnswerFocus(info) {
+    if (!info || !info.id || !els.instructionList) return;
+    var ta = els.instructionList.querySelector(
+      '.card[data-id="' + info.id + '"] .bridge-answer-input'
+    );
+    if (!ta) return;
+    ta.focus();
+    try {
+      ta.setSelectionRange(info.start, info.end);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
   function renderInstructionList() {
     var list = els.instructionList;
     if (!list) return;
+    var focusInfo = captureAnswerFocus();
     list.innerHTML = "";
 
-    var items = state.items.slice().sort(function (a, b) {
-      var t = String(b.created_at || "").localeCompare(String(a.created_at || ""));
-      if (t !== 0) return t;
-      return (b.turn_index || 0) - (a.turn_index || 0);
-    });
+    var items = state.items
+      .slice()
+      .sort(function (a, b) {
+        var t = String(b.created_at || "").localeCompare(String(a.created_at || ""));
+        if (t !== 0) return t;
+        return (b.turn_index || 0) - (a.turn_index || 0);
+      })
+      .filter(itemPassesFilter);
 
     if (!items.length) {
       list.appendChild(
         emptyState(
           "📋",
-          "아직 비서실에 보낸 지시가 없어요.\n아래 입력창에서 1회 질문이나 자동 회의를 시작해 보세요."
+          state.roleFilter === "all"
+            ? "아직 비서실에 보낸 지시가 없어요.\n아래 입력창에서 1회 질문이나 자동 회의를 시작해 보세요."
+            : "‘" +
+                speakerNameBySource(state.roleFilter) +
+                "’에게 보낸 지시가 아직 없어요.\n위 필터에서 ‘전체’를 누르면 모든 내역을 볼 수 있어요."
         )
       );
       return;
@@ -593,6 +751,7 @@
       frag.appendChild(buildInstructionCard(item));
     });
     list.appendChild(frag);
+    if (focusInfo) window.requestAnimationFrame(function () { restoreAnswerFocus(focusInfo); });
   }
 
   function buildInstructionCard(item) {
@@ -607,11 +766,11 @@
     // 머리말: 종류 · 시간 · 상태
     var head = el("div", "card-head");
     if (isMeetingItem) {
-      head.appendChild(el("span", "chip meeting", "🤝 자동 회의 " + item.turn_index + "/" + item.max_turns));
-    } else if (item.source === "pickle") {
-      head.appendChild(el("span", "chip pickle", "💬 피클AI에게"));
+      head.appendChild(
+        el("span", "chip meeting", "🤝 자동 회의 " + item.turn_index + "/" + item.max_turns)
+      );
     } else {
-      head.appendChild(el("span", "chip muse", "💬 메타 뮤즈에게"));
+      head.appendChild(el("span", "chip " + speaker.key, "💬 " + speaker.name + "에게"));
     }
     head.appendChild(el("span", "card-time", formatCardTime(item.created_at)));
     if (item.status === "pending") {
@@ -622,6 +781,16 @@
       head.appendChild(el("span", "chip acked", "확인됨"));
     }
     card.appendChild(head);
+
+    // 회의 첫 턴에는 참여 AI 순서를 보여 준다
+    if (isMeetingItem && (item.turn_index || 1) === 1 && Array.isArray(item.participants) && item.participants.length) {
+      var pNames = item.participants
+        .map(function (p) {
+          return speakerNameBySource(p);
+        })
+        .join(" → ");
+      card.appendChild(el("div", "card-participants", "참여 AI: " + pNames));
+    }
 
     // 질문/주제 또는 중계 배지
     if (isRelay) {
@@ -641,9 +810,20 @@
       replyBox.appendChild(el("div", "reply-text", item.reply));
       card.appendChild(replyBox);
     } else if (item.status === "pending") {
-      card.appendChild(
-        el("div", "card-waiting " + speaker.key, speaker.name + "가 답변을 준비하고 있어요…")
-      );
+      if (isBridgeItem(item)) {
+        card.appendChild(
+          el(
+            "div",
+            "card-waiting " + speaker.key,
+            speaker.name + " 차례예요. 아래 프롬프트를 복사해 " + speaker.name + " 앱에 붙여넣어 주세요."
+          )
+        );
+        card.appendChild(buildBridgePanel(item, speaker));
+      } else {
+        card.appendChild(
+          el("div", "card-waiting " + speaker.key, speaker.name + "가 답변을 준비하고 있어요…")
+        );
+      }
     }
     return card;
   }
@@ -656,6 +836,164 @@
       : "🤝 회의 " + item.turn_index + "/" + item.max_turns + " · " + speaker.name + "에게 전달 중";
     row.appendChild(el("span", "relay-badge" + (done ? " done" : ""), text));
     return row;
+  }
+
+  // ------------------------------------------------------------------
+  // 클릭AI · 버드AI 수동 브리지 (프롬프트 복사 → 답변 붙여넣기)
+  // ------------------------------------------------------------------
+  function buildBridgePrompt(item, speaker) {
+    var text = String(item.message || "").trim();
+    if (!text) return "";
+    if ((item.max_turns || 1) >= 2) return text; // 회의 중계문에 이미 차례 안내가 들어 있음
+    return text + "\n\n— " + speaker.name + "(" + speaker.role + ")로서 위 요청에 답해 주세요.";
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-1000px";
+    ta.style.left = "-1000px";
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (e) {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  async function copyPrompt(text, speaker, btn) {
+    var ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) ok = legacyCopy(text);
+    if (!ok) {
+      showToast("복사하지 못했어요. 프롬프트를 길게 눌러 직접 복사해 주세요.");
+      return;
+    }
+    btn.textContent = "✅ 복사됨";
+    btn.classList.add("copied");
+    showToast(speaker.name + " 앱에 붙여넣을 프롬프트를 복사했어요.");
+    window.setTimeout(function () {
+      if (btn && btn.isConnected) {
+        btn.textContent = "📋 프롬프트 복사";
+        btn.classList.remove("copied");
+      }
+    }, 1800);
+  }
+
+  function buildBridgePanel(item, speaker) {
+    var box = el("div", "bridge-panel " + speaker.key);
+    box.appendChild(
+      el(
+        "p",
+        "bridge-note",
+        speaker.name +
+          "는 공식 외부 API가 없어요. 아래 프롬프트를 복사해 " +
+          speaker.name +
+          " 앱(" +
+          speaker.role +
+          ")에 붙여넣고, 받은 답변을 여기에 붙여넣어 주세요."
+      )
+    );
+
+    var promptText = buildBridgePrompt(item, speaker);
+    box.appendChild(el("pre", "bridge-prompt", promptText));
+
+    var copyBtn = el("button", "bridge-copy-btn", "📋 프롬프트 복사");
+    copyBtn.type = "button";
+    copyBtn.setAttribute("aria-label", speaker.name + " 프롬프트 복사");
+    copyBtn.addEventListener("click", function () {
+      copyPrompt(promptText, speaker, copyBtn);
+    });
+    box.appendChild(copyBtn);
+
+    var ta = el("textarea", "bridge-answer-input");
+    ta.rows = 3;
+    ta.maxLength = 20000;
+    ta.placeholder = speaker.name + " 답변을 여기에 붙여넣어 주세요";
+    ta.setAttribute("aria-label", speaker.name + " 답변 붙여넣기");
+    ta.value = state.answerDrafts[item.id] || "";
+    ta.addEventListener("input", function () {
+      state.answerDrafts[item.id] = ta.value;
+    });
+    box.appendChild(ta);
+
+    var submitBtn = el("button", "bridge-submit-btn", "답변 제출");
+    submitBtn.type = "button";
+    if (state.busy.reply[item.id]) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "제출 중…";
+    }
+    submitBtn.addEventListener("click", function () {
+      submitPastedAnswer(item, speaker, ta, submitBtn);
+    });
+    box.appendChild(submitBtn);
+    return box;
+  }
+
+  function applyReplyResult(updated, next) {
+    if (updated) {
+      for (var i = 0; i < state.items.length; i++) {
+        if (state.items[i].id === updated.id) state.items[i] = updated;
+      }
+    }
+    if (next) {
+      var exists = state.items.some(function (it) {
+        return it.id === next.id;
+      });
+      if (!exists) state.items.push(next);
+    }
+    if (state.activeTab === "instruction") renderInstructionList();
+  }
+
+  async function submitPastedAnswer(item, speaker, ta, btn) {
+    if (state.busy.reply[item.id]) return;
+    var text = String(ta.value || "").trim();
+    if (!text) {
+      showToast("붙여넣을 답변을 먼저 입력해 주세요.");
+      ta.focus();
+      return;
+    }
+    if (!state.session) return;
+    state.busy.reply[item.id] = true;
+    btn.disabled = true;
+    btn.textContent = "제출 중…";
+    try {
+      var data = await apiFetch("/api/muse-chat/reply", {
+        method: "POST",
+        body: { id: item.id, reply: text }
+      });
+      delete state.answerDrafts[item.id];
+      var updated = data && data.item;
+      var next = data && data.next;
+      applyReplyResult(updated || null, next || null);
+      showToast(
+        speaker.name +
+          " 답변을 등록했어요." +
+          (next ? " 다음 차례: " + speakerNameBySource(next.source) : "")
+      );
+      refreshReplies();
+      refreshFeed();
+    } catch (err) {
+      if (!(err instanceof AuthExpiredError)) {
+        showToast((err && err.message) || "답변을 제출하지 못했어요.");
+      }
+      if (state.activeTab === "instruction") renderInstructionList();
+    } finally {
+      state.busy.reply[item.id] = false;
+    }
   }
 
   // ------------------------------------------------------------------
@@ -689,16 +1027,22 @@
         return String(i.created_at || "") > state.feedClearedBefore;
       });
     }
+    items = items.filter(itemPassesFilter);
 
     if (!items.length) {
-      list.appendChild(
-        emptyState(
-          "💬",
-          state.feedClearedBefore
-            ? "정리된 화면이에요.\n‘되돌리기’를 누르면 다시 볼 수 있어요."
-            : "아직 에이전트 채팅방에 대화가 없어요.\n‘비서실 지시’에서 질문하거나 자동 회의를 시작해 보세요."
-        )
-      );
+      var emptyText;
+      if (state.roleFilter !== "all") {
+        emptyText =
+          "‘" +
+          speakerNameBySource(state.roleFilter) +
+          "’의 대화가 아직 없어요.\n위 필터에서 ‘전체’를 누르면 모든 대화를 볼 수 있어요.";
+      } else if (state.feedClearedBefore) {
+        emptyText = "정리된 화면이에요.\n‘되돌리기’를 누르면 다시 볼 수 있어요.";
+      } else {
+        emptyText =
+          "아직 에이전트 채팅방에 대화가 없어요.\n‘비서실 지시’에서 질문하거나 자동 회의를 시작해 보세요.";
+      }
+      list.appendChild(emptyState("💬", emptyText));
     } else {
       var frag = document.createDocumentFragment();
       items.forEach(function (item) {
@@ -854,28 +1198,53 @@
       return;
     }
 
+    var isMeeting = state.mode === "meeting";
+    var picked = isMeeting ? selectedParticipants() : null;
+    if (isMeeting && picked.length < 2) {
+      showToast("회의에는 AI를 2명 이상 체크해 주세요.");
+      return;
+    }
+
     var payload = {
       message: message,
-      meeting_turns: state.mode === "meeting" ? state.meetingTurns : 1
+      meeting_turns: isMeeting ? state.meetingTurns : 1
     };
-    if (state.mode !== "meeting") payload.target = state.target;
+    if (isMeeting) payload.participants = picked;
+    else payload.target = state.target;
 
     state.busy.send = true;
     els.sendBtn.disabled = true;
     els.sendBtn.textContent = "보내는 중…";
     try {
-      await apiFetch("/api/muse-chat/send", { method: "POST", body: payload });
+      var sent = await apiFetch("/api/muse-chat/send", { method: "POST", body: payload });
       els.instructionInput.value = "";
       autoGrowInput();
-      showToast(
-        state.mode === "meeting"
-          ? "🤝 " + state.meetingTurns + "턴 자동 회의를 시작했어요."
-          : state.mode === "single" && state.target === "pickle"
-            ? "피클AI에게 지시를 보냈어요."
-            : "메타 뮤즈에게 질문을 보냈어요."
-      );
-      refreshReplies();
-      refreshFeed();
+      var speaker = speakerForTarget(state.target);
+      if (isMeeting) {
+        showToast(
+          "🤝 " +
+            state.meetingTurns +
+            "턴 자동 회의를 시작했어요. (" +
+            picked.map(speakerNameBySource).join(" → ") +
+            ")"
+        );
+      } else if (state.target === "pickle") {
+        showToast("피클AI에게 지시를 보냈어요.");
+      } else if (state.target === "click" || state.target === "bird") {
+        showToast(
+          speaker.name +
+            "에게 지시를 보냈어요. 프롬프트를 복사해 " +
+            speaker.name +
+            " 앱에 붙여넣어 주세요."
+        );
+      } else {
+        showToast("메타 뮤즈에게 질문을 보냈어요.");
+      }
+      if (sent && sent.item) {
+        applyReplyResult(sent.item, null);
+      }
+      refreshReplies({ force: true });
+      refreshFeed({ force: true });
     } catch (err) {
       if (!(err instanceof AuthExpiredError)) {
         showToast((err && err.message) || "보내지 못했어요.");
@@ -910,7 +1279,10 @@
       modeSingle: $("modeSingle"),
       modeMeeting: $("modeMeeting"),
       targetPicker: $("targetPicker"),
+      participantsPicker: $("participantsPicker"),
       turnsPicker: $("turnsPicker"),
+      filterBar: $("filterBar"),
+      instructionCaption: $("instructionCaption"),
       feedStatus: $("feedStatus"),
       refreshFeedBtn: $("refreshFeedBtn"),
       clearFeedBtn: $("clearFeedBtn"),
@@ -942,9 +1314,45 @@
     els.targetPicker.addEventListener("click", function (event) {
       var btn = event.target.closest ? event.target.closest(".target-btn") : null;
       if (!btn) return;
-      state.target = btn.getAttribute("data-target") === "pickle" ? "pickle" : "muse";
+      var target = btn.getAttribute("data-target");
+      state.target = TARGET_KEYS.indexOf(target) >= 0 ? target : "agent-room";
       ssSet(STORAGE.target, state.target);
       applyModeUI();
+    });
+
+    els.participantsPicker.addEventListener("change", function (event) {
+      var input = event.target;
+      if (!input || input.getAttribute("data-participant") === null) return;
+      var source = input.getAttribute("data-participant");
+      var next = state.participants.slice();
+      var idx = next.indexOf(source);
+      if (input.checked && idx < 0) next.push(source);
+      if (!input.checked && idx >= 0) next.splice(idx, 1);
+      // 항상 정규 순서(메타 뮤즈 → 피클 → 클릭AI → 버드AI)
+      state.participants = PARTICIPANT_ORDER.filter(function (p) {
+        return next.indexOf(p) >= 0;
+      });
+      ssSet(STORAGE.participants, JSON.stringify(state.participants));
+      applyModeUI();
+    });
+
+    // 체크박스에서 Enter 를 눌러도 지시가 전송되지 않게 한다
+    els.participantsPicker.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && event.target && event.target.tagName === "INPUT") {
+        event.preventDefault();
+      }
+    });
+
+    els.filterBar.addEventListener("click", function (event) {
+      var btn = event.target.closest ? event.target.closest(".filter-chip") : null;
+      if (!btn) return;
+      var filter = btn.getAttribute("data-filter");
+      if (ROLE_FILTERS.indexOf(filter) < 0) return;
+      state.roleFilter = filter;
+      ssSet(STORAGE.roleFilter, state.roleFilter);
+      applyFilterUI();
+      if (state.activeTab === "instruction") renderInstructionList();
+      else renderFeed({});
     });
 
     els.turnsPicker.addEventListener("click", function (event) {
